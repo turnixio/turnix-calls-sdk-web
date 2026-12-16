@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnix Call Example</title>
+<style>
+  :root { --bg: #f7f7f8; --fg: #1b1b1f; --muted: #6b6b76; --card: #fff; --border: #e2e2e8; --accent: #2563eb; --err: #dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111114; --fg: #ececf1; --muted: #9a9aa6; --card: #1b1b20; --border: #2e2e36; --accent: #60a5fa; --err: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  form, .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .bar { margin-top: 8px; align-items: center; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  label.inline { flex-direction: row; align-items: center; }
+  input, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  textarea { width: min(420px, 100%); height: 34px; font-family: ui-monospace, monospace; font-size: 12px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+  button[disabled] { opacity: .5; cursor: default; }
+  #status { margin: 10px 0; color: var(--muted); }
+  #status.err { color: var(--err); }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  figure { margin: 0; background: #000; border-radius: 8px; overflow: hidden; position: relative; aspect-ratio: 4/3; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  figcaption { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.6); color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+  pre { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 200px; overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>turnix-calls-sdk · basic example</h1>
+  <form id="form">
+    <label>Room <input id="room" value="demo" required></label>
+    <label>Name <input id="name" placeholder="Guest"></label>
+    <label>ICE servers (JSON, optional)
+      <textarea id="ice" placeholder='[{"urls":"turn:...","username":"...","credential":"..."}]'></textarea>
+    </label>
+    <label class="inline"><input id="relay" type="checkbox"> TURN only</label>
+    <button id="join" type="submit">Join</button>
+  </form>
+  <div class="bar">
+    <button id="leave" class="secondary" type="button" disabled>Leave</button>
+    <button id="mic" class="secondary" type="button" disabled>Mute mic</button>
+    <button id="cam" class="secondary" type="button" disabled>Camera off</button>
+    <span id="signaling" style="color: var(--muted)"></span>
+  </div>
+  <div id="status">Open this page in a second tab and join the same room.</div>
+  <div id="grid"></div>
+  <pre id="log"></pre>
+</main>
+<script type="module">
+import { TurnixCall } from '../../dist/index.js'
+
+const $ = id => document.getElementById(id)
+const params = new URLSearchParams(location.search)
+const signalingUrl = params.get('signaling') ?? `ws://${location.hostname}:8787/v1`
+$('signaling').textContent = `signaling: ${signalingUrl}`
+if (params.get('room')) $('room').value = params.get('room')
+if (params.get('name')) $('name').value = params.get('name')
+
+let call, localStream, micOn = true, camOn = true
+
+const log = (...a) => { $('log').textContent = `${new Date().toLocaleTimeString()} ${a.join(' ')}\n` + $('log').textContent }
+const status = (text, isError = false) => { $('status').textContent = text; $('status').className = isError ? 'err' : '' }
+
+function tile(id, caption, stream, muted = false) {
+  let fig = document.getElementById('tile-' + id)
+  if (!fig) {
+    fig = document.createElement('figure')
+    fig.id = 'tile-' + id
+    fig.innerHTML = '<video autoplay playsinline></video><figcaption></figcaption>'
+    $('grid').append(fig)
+  }
+  const video = fig.querySelector('video')
+  video.muted = muted
+  if (stream && video.srcObject !== stream) video.srcObject = stream
+  fig.querySelector('figcaption').textContent = caption
+}
+
+// Camera if available, otherwise a generated picture so the example works anywhere.
+async function getLocalStream(name) {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: true })
+  } catch (e) {
+    log(`no camera/mic (${e.name}), sending a generated test picture`)
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 480 })
+    const ctx = canvas.getContext('2d')
+    const hue = Math.floor(Math.random() * 360)
+    ;(function draw(t) {
+      ctx.fillStyle = `hsl(${(hue + t / 50) % 360} 60% 40%)`
+      ctx.fillRect(0, 0, 640, 480)
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'
+      ctx.font = 'bold 48px system-ui'; ctx.fillText(name, 320, 230)
+      ctx.font = '28px monospace'; ctx.fillText(new Date().toLocaleTimeString(), 320, 290)
+      requestAnimationFrame(draw)
+    })(0)
+    return canvas.captureStream(15)
+  }
+}
+
+const flags = p => [!p.audioEnabled && 'mic off', !p.videoEnabled && 'cam off'].filter(Boolean).map(f => ` · ${f}`).join('')
+const caption = p => `${p.name}${flags(p)} · ${p.connectionState}${p.route && p.connectionState === 'connected' ? ` · ${p.route === 'relay' ? 'via TURN' : 'direct'}` : ''}`
+
+function setInCall(inCall) {
+  $('join').disabled = inCall
+  for (const id of ['leave', 'mic', 'cam']) $(id).disabled = !inCall
+}
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault()
+  let iceServers = []
+  try {
+    if ($('ice').value.trim()) iceServers = JSON.parse($('ice').value)
+  } catch {
+    return status('ICE servers must be valid JSON', true)
+  }
+  const name = $('name').value.trim() || 'Guest'
+  $('join').disabled = true
+  localStream ??= await getLocalStream(name)
+
+  call = new TurnixCall({ signalingUrl, iceServers, iceTransportPolicy: $('relay').checked ? 'relay' : 'all' })
+  call.on('stateChanged', s => log('state', s))
+  call.on('participantJoined', p => { log('joined:', p.name); tile(p.id, caption(p)) })
+  call.on('participantUpdated', p => tile(p.id, caption(p), p.stream))
+  call.on('selfUpdated', self => tile('self', `${self.name} (you)${flags(self)}`))
+  call.on('participantLeft', p => { log('left:', p.name); document.getElementById('tile-' + p.id)?.remove() })
+  call.on('error', err => { log('error', err.code, err.message); status(`${err.code}: ${err.message}`, true) })
+  call.on('stateChanged', (s) => {
+    if (s !== 'left') return
+    setInCall(false)
+    $('grid').replaceChildren()
+    status('Left the room')
+  })
+
+  // Ask "our backend" for a join token. Without one (404) we join a dev-mode server.
+  let token
+  const res = await fetch('/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ room: $('room').value, name })
+  }).catch(() => null)
+  if (res?.ok) {
+    token = (await res.json()).token
+    log('got a join token from the backend')
+  } else if (res && res.status !== 404) {
+    const body = await res.json().catch(() => ({}))
+    $('join').disabled = false
+    return status(`Token request failed (${res.status}): ${body.error ?? body.message ?? 'unknown error'}`, true)
+  } else {
+    log('no token backend configured, joining without token (dev mode)')
+  }
+
+  try {
+    const { self, participants } = await call.join($('room').value, { name, localStream, token })
+    tile('self', `${self.name} (you)${flags(self)}`, localStream, true)
+    status(`In room "${call.room}" as ${self.name}. ${participants.length} other participant(s).`)
+    setInCall(true)
+  } catch (err) {
+    status(`${err.code ?? 'error'}: ${err.message}`, true)
+    $('join').disabled = false
+  }
+}
+
+$('leave').onclick = () => call?.leave()
+$('mic').onclick = () => { micOn = !micOn; call.setMicrophoneEnabled(micOn); $('mic').textContent = micOn ? 'Mute mic' : 'Unmute mic' }
+$('cam').onclick = () => { camOn = !camOn; call.setCameraEnabled(camOn); $('cam').textContent = camOn ? 'Camera off' : 'Camera on' }
+</script>
+</body>
+</html>

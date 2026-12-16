@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>turnix-calls-sdk · background effects</title>
+  <style>body { font: 14px system-ui; margin: 24px; } video { width: 640px; background: #000; transform: scaleX(-1); display: block; margin-bottom: 12px; }</style>
+</head>
+<body>
+  <!-- npm run example -> http://localhost:8788/examples/effects/ -->
+  <video id="v" autoplay playsinline muted></video>
+  <button data-e="none">None</button>
+  <button data-e="light">Blur</button>
+  <button data-e="strong">Strong blur</button>
+  <span id="status"></span>
+  <script type="module">
+    import { LocalMedia } from '../../dist/index.js'
+    import { backgroundBlur } from '../../dist/effects.js'
+    const media = await LocalMedia.create({ audio: false, video: true })
+    // A <video> keeps showing the old track after a swap: attach the current one on every change.
+    const show = () => { document.getElementById('v').srcObject = new MediaStream(media.videoTrack ? [media.videoTrack] : []) }
+    show()
+    media.on('trackChanged', show)
+    const status = document.getElementById('status')
+    window.media = media
+    for (const b of document.querySelectorAll('button')) {
+      b.onclick = async () => {
+        status.textContent = 'loading…'
+        const t = performance.now()
+        try {
+          await media.setVideoEffect(b.dataset.e === 'none' ? null : backgroundBlur(b.dataset.e))
+          status.textContent = `${b.dataset.e} (${Math.round(performance.now() - t)} ms)`
+        } catch (err) { status.textContent = `error: ${err.message}` }
+      }
+    }
+  </script>
+</body>
+</html>

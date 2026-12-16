@@ -1,0 +1,146 @@
+/**
+ * Every text of <turnix-call>. Override any of them (e.g. to translate) with the
+ * `strings` property:
+ *
+ *   el.strings = { joinNow: 'Beitreten', joined: name => `${name} ist da` }
+ */
+export const DEFAULT_STRINGS = {
+  // lobby
+  readyToJoin: 'Ready to join?',
+  yourName: 'Your name',
+  namePlaceholder: 'How the others see you',
+  joinNow: 'Join now',
+  joining: 'Joining…',
+  you: 'You',
+  forceRelay: 'Force TURN relay',
+  forceRelayHelp: 'Send all media through Turnix TURN, even when a direct connection would work.',
+  joinNote: (mic: boolean, camera: boolean | null) => `You join with the microphone ${mic ? 'on' : 'muted'}${camera === null ? '' : ` and the camera ${camera ? 'on' : 'off'}`}.`,
+  startingMedia: 'Starting camera and microphone…',
+  watchNote: 'You join to watch, without camera and microphone.',
+  mediaAsk: 'Your browser asks for camera and microphone when you join.',
+  mediaUnavailable: (details: string) => `Not available (${details}). You can still join and see and hear the others.`,
+  noMedia: (details: string) => `No camera or microphone (${details}). You can still join and see and hear the others.`,
+  enterName: 'Please enter your name.',
+  callFull: 'This call is full.',
+  couldNotJoin: 'Could not join the call. Please try again later.',
+  notAllowed: 'You can’t join this call right now. Try again, or ask the person who invited you.',
+  tooManyJoins: 'Too many people are joining right now. Please try again in a minute.',
+  noConnection: 'Could not connect to the call. Check your internet connection and try again.',
+
+  // buttons and tooltips
+  micOffTip: 'Turn microphone off',
+  micOnTip: 'Turn microphone on',
+  cameraOffTip: 'Turn camera off',
+  cameraOnTip: 'Turn camera on',
+  backgroundTip: 'Background effects',
+  settingsTip: 'Settings: microphone, camera, speaker',
+  mute: 'Mute (Ctrl+D)',
+  unmute: 'Unmute (Ctrl+D)',
+  stopVideo: 'Stop video (Ctrl+E)',
+  startVideo: 'Start video (Ctrl+E)',
+  cameraPaused: 'Camera is paused while you present',
+  present: 'Present your screen',
+  stopPresenting: 'Stop presenting',
+  leave: 'Leave call',
+  people: 'People',
+  invitePeople: 'Invite people',
+  gridView: 'Grid view: everybody the same size',
+  speakerView: 'Speaker view: whoever speaks is big',
+  fullScreen: 'Full screen',
+  exitFullScreen: 'Exit full screen',
+  settings: 'Settings',
+  close: 'Close',
+  showEverybody: 'Show everybody',
+
+  // tiles
+  selfName: (name: string) => `${name} (you)`,
+  selfPresenting: (name: string) => `${name} (you, presenting)`,
+  presentingName: (name: string) => `${name} (presenting)`,
+  pin: 'Pin: keep this person big',
+  unpin: 'Unpin',
+  muted: 'Muted',
+  relayed: 'Connected through Turnix TURN (relay)',
+  connecting: 'Connecting…',
+  reconnecting: 'Reconnecting…',
+  couldNotConnect: 'Could not connect',
+  disconnected: 'Disconnected',
+
+  // notices
+  joined: (name: string) => `${name} joined`,
+  left: (name: string) => `${name} left`,
+  micDisconnected: 'Your microphone was disconnected',
+  cameraDisconnected: 'Your camera was disconnected',
+  stoppedPresenting: 'You stopped presenting',
+  couldNotMic: (details: string) => `Could not turn the microphone on: ${details}`,
+  couldNotCamera: (details: string) => `Could not turn the camera on: ${details}`,
+  couldNotShare: (details: string) => `Could not share the screen: ${details}`,
+  couldNotSwitch: (details: string) => `Could not switch: ${details}`,
+  presentingBanner: 'You are presenting to everyone',
+  soundPaused: 'Your browser paused the sound',
+  turnOnSound: 'Turn on sound',
+
+  // invite
+  creatingInvite: 'Creating the invite link…',
+  inviteError: 'Could not create the invite link.',
+  tryAgain: 'Try again',
+  copyLink: 'Copy link',
+  copied: 'Copied',
+  copyFailed: 'Could not copy: select the link and copy it',
+  share: 'Share',
+  shareTitle: 'Join my call',
+  anyoneCanJoin: (until: string | null) => `Anyone with the link can join${until ? `, until ${until}` : ''}.`,
+  aloneTitle: 'You’re the only one here',
+  aloneText: 'Share this link with the people you want in the call.',
+  waitingTitle: 'Waiting for others to join',
+  waitingText: 'They appear here as soon as they join.',
+
+  // people panel
+  inTheCall: (count: number) => `In the call (${count})`,
+  presenting: 'Presenting',
+  viaTurn: 'Through Turnix TURN',
+  direct: 'Direct connection',
+  micIsOn: 'Microphone on',
+  cameraIsOn: 'Camera on',
+  cameraIsOff: 'Camera off',
+  turnServer: (host: string) => `TURN server: ${host}`,
+  noTurn: 'No TURN server (direct connections only)',
+  relayForced: 'all media relayed (forced)',
+  relayedCount: (relayed: number, total: number) => `${relayed} of ${total} connection${total === 1 ? '' : 's'} relayed`,
+
+  // settings
+  microphone: 'Microphone',
+  camera: 'Camera',
+  speaker: 'Speaker',
+  systemDefault: 'System default',
+  micLevel: 'Microphone level',
+  speakerUnsupported: 'Sound plays on your system’s default speaker (this browser cannot choose another one).',
+  micProcessing: 'Microphone processing',
+  noiseSuppression: 'Noise suppression',
+  echoCancellation: 'Echo cancellation',
+  autoGain: 'Automatic volume',
+  done: 'Done',
+  background: 'Background',
+  bgNone: 'None',
+  bgBlur: 'Blur',
+  bgStrong: 'Strong blur',
+  bgLoading: 'Loading the background effect… (the first time takes a few seconds)',
+  bgFailed: (details: string) => `Background effect not available: ${details}`,
+  bgCameraOff: 'Applies when your camera is on.',
+
+  // end
+  leftTitle: 'You left the call',
+  lostTitle: 'The connection was lost',
+  lostText: 'Check your internet connection and join again.',
+  inCallFor: (duration: string) => `You were in the call for ${duration}.`,
+  rejoin: 'Rejoin',
+  backToLobby: 'Back to the lobby',
+
+  // device errors
+  blocked: 'blocked in the browser',
+  notFound: 'none found',
+  inUse: 'in use by another app',
+  microphoneWord: 'microphone',
+  cameraWord: 'camera'
+}
+
+export type CallStrings = typeof DEFAULT_STRINGS

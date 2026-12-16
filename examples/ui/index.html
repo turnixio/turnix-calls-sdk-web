@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>turnix-calls-sdk · call window</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0e0f13; }
+    turnix-call { height: 100vh; --turnix-radius: 0px; }
+  </style>
+</head>
+<body>
+  <!--
+    The finished call window (<turnix-call>) against a local signaling server
+    in dev mode (no tokens):  npm run example  ->  http://localhost:8788/examples/ui/?room=test
+  -->
+  <turnix-call id="call"></turnix-call>
+  <script type="module">
+    import '../../dist/turnix-call.js'
+    const params = new URLSearchParams(location.search)
+    const el = document.getElementById('call')
+    el.setAttribute('room', params.get('room') ?? 'ui-example')
+    el.setAttribute('signaling-url', params.get('signaling') ?? `ws://${location.hostname}:8787/v1`)
+    el.setAttribute('heading', 'Ready to join?')
+    el.setAttribute('description', 'Local example of the call window that comes with turnix-calls-sdk.')
+    if (params.get('name')) el.setAttribute('name', params.get('name'))
+    if (params.has('autojoin')) el.setAttribute('autojoin', '')
+    // look and feel: ?theme=light&brand=Acme&logo=/logo.svg&call-title=Standup&hide=screen-share%20network
+    for (const attr of ['theme', 'brand', 'logo', 'call-title', 'hide']) if (params.get(attr)) el.setAttribute(attr, params.get(attr))
+    if (params.get('theme') === 'light') document.body.style.background = '#f4f5f7'
+    if (params.get('lang') === 'de') el.strings = { readyToJoin: 'Bereit?', yourName: 'Dein Name', joinNow: 'Beitreten', joined: name => `${name} ist beigetreten` }
+    el.inviteLink = location.href.replace(/[?&](name|autojoin)=[^&]*/g, '')
+  </script>
+</body>
+</html>

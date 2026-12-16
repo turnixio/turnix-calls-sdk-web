@@ -1,0 +1,52 @@
+{
+  "name": "turnix-calls-sdk",
+  "version": "0.6.0",
+  "description": "Headless WebRTC calls SDK for Turnix: rooms, participants and media over the Turnix signaling server.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./element": {
+      "types": "./dist/turnix-call.d.ts",
+      "default": "./dist/turnix-call.js"
+    },
+    "./ui": {
+      "types": "./dist/turnix-call.d.ts",
+      "default": "./dist/turnix-call.js"
+    },
+    "./effects": {
+      "types": "./dist/effects.d.ts",
+      "default": "./dist/effects.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "./dist/turnix-call.js"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts",
+    "test:e2e": "npm run build && node test/e2e/call.e2e.ts",
+    "test:e2e:roles": "npm run build && node test/e2e/roles.e2e.ts",
+    "test:e2e:long": "npm run build && node test/e2e/long-call.e2e.ts",
+    "example": "npm run build && node scripts/serve-examples.ts",
+    "pack:dashboard": "npm run build && npm pack --pack-destination ../turnix-nuxt-frontend-2/vendor",
+    "pack:embed": "npm run build && node scripts/copy-embed.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright-core": "1.49.1",
+    "typescript": "~5.9.3"
+  }
+}
