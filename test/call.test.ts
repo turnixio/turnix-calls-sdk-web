@@ -455,6 +455,7 @@ describe('TurnixCall with join tokens', () => {
     let refuse = false
     globalThis.fetch = (async (url: string, init: { body: string }) => {
       requests.push({ url, body: JSON.parse(init.body) as Record<string, unknown> })
+      if (url.endsWith('/invite') && !refuse) return new Response(JSON.stringify({ url: 'https://app.test/join/abc', expires_at: '2026-12-18T10:00:00Z' }))
       if (refuse) return new Response(JSON.stringify({ error: 'https://evil.example is not on the list' }), { status: 403 })
       return new Response(JSON.stringify({ token: token({ sub: 'guest-1', name: 'Alice' }), signaling_url: signalingUrl }), { status: 201 })
     }) as unknown as typeof fetch
@@ -463,9 +464,15 @@ describe('TurnixCall with join tokens', () => {
       const joined = await call.join('secure', { name: 'Alice' })
       assert.equal(joined.self.name, 'Alice')
       assert.deepEqual(requests[0], { url: 'http://api.test/api/v1/callsdk/public/join', body: { key: 'tpk_test', room: 'secure', name: 'Alice' } })
-      call.leave()
 
+      assert.deepEqual(await call.createInviteLink(), { url: 'https://app.test/join/abc', expiresAt: '2026-12-18T10:00:00Z' })
+      assert.deepEqual(requests[1], { url: 'http://api.test/api/v1/callsdk/public/invite', body: { key: 'tpk_test', room: 'secure' } })
       refuse = true
+      await assert.rejects(call.createInviteLink(), (err: unknown) =>
+        err instanceof TurnixCallError && err.code === 'unauthorized' && /not on the list/.test(err.message))
+      call.leave()
+      await assert.rejects(call.createInviteLink(), (err: unknown) => err instanceof TurnixCallError && err.code === 'invalid_state')
+
       const refused = new TurnixCall({ publicKey: 'tpk_test', apiUrl: 'http://api.test/api/v1', createPeerConnection: fakeFactory })
       await assert.rejects(refused.join('secure', { name: 'Eve' }), (err: unknown) =>
         err instanceof TurnixCallError && err.code === 'unauthorized' && /not on the list/.test(err.message))

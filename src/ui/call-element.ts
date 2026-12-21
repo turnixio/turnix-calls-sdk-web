@@ -24,7 +24,8 @@
  *                  camera and microphone; `viewer="talk"`: only for the microphone
  *   heading        lobby title (default "Ready to join?")
  *   description    text under the lobby title
- *   invite-url     link people can use to join; shown once you are in the call
+ *   invite-url     link people can use to join; shown once you are in the call. With
+ *                  `public-key` Turnix creates one by itself (leave out: hide="invite")
  *   relay-option   show a "Force TURN relay" switch in the lobby (testing)
  *   force-relay    send all media through TURN
  *   no-preview     don't open the camera before the user clicks something
@@ -52,7 +53,7 @@
  * Styling: size it like any block element (default 560px high). CSS variables:
  * --turnix-accent, --turnix-bg, --turnix-fg, --turnix-tile, --turnix-panel, --turnix-radius, --turnix-font.
  */
-import { DEFAULT_API_URL, TurnixCall, TurnixCallError, type TurnixCallErrorCode, type Participant } from '../call.ts'
+import { DEFAULT_API_URL, TurnixCall, TurnixCallError, type InviteLink, type TurnixCallErrorCode, type Participant } from '../call.ts'
 import { backgroundBlur, backgroundEffectsSupported } from '../effects.ts'
 import { LocalMedia, screenShareSupported, setAudioOutput, speakerSelectionSupported, type AudioProcessing, type DeviceList } from '../media.ts'
 import { icon, type IconName } from './icons.ts'
@@ -60,6 +61,8 @@ import { computeLayout, type LayoutResult, type ViewMode } from './layout.ts'
 import { LevelMeter } from './levels.ts'
 import { DEFAULT_STRINGS, type CallStrings } from './strings.ts'
 import { STYLE } from './styles.ts'
+
+export type { InviteLink }
 
 export type CallScreen = 'lobby' | 'joining' | 'call' | 'left'
 
@@ -69,12 +72,6 @@ export interface IssuedToken {
   signalingUrl?: string
   signaling_url?: string
   room?: string | { name: string }
-}
-
-export interface InviteLink {
-  url: string
-  /** ISO time; shown as "valid until". */
-  expiresAt?: string | null
 }
 
 const ROOM_FORMAT = /^[a-z0-9][a-z0-9_-]{0,63}$/
@@ -120,7 +117,19 @@ function apiUrlFromScript(): string {
   return DEFAULT_API_URL
 }
 
-export class TurnixCallElement extends HTMLElement {
+/** Only the time for today, else with the day. */
+function timeText(date: Date): string {
+  const day = date.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' } as const
+  return date.toLocaleString([], { ...day, hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * On a server (Next.js, Nuxt and other SSR builds) there is no HTMLElement. Importing this
+ * module must not throw there; the element itself is only ever created in a browser.
+ */
+const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement
+
+export class TurnixCallElement extends ElementBase {
   static observedAttributes = ['room', 'heading', 'description', 'invite-url', 'name', 'logo', 'brand', 'call-title', 'hide']
 
   /** Join tokens from your backend: called with the display name when the user joins. */
@@ -341,6 +350,8 @@ export class TurnixCallElement extends HTMLElement {
         iceTransportPolicy: relay ? 'relay' : 'all'
       })
       this.#call = call
+      this.#invite = null // the last one may be for another room, or expired
+      this.#inviteState = 'idle'
       call.on('participantJoined', (p) => {
         this.#upsert(p)
         if (this.#screen === 'call') this.#toast(this.#t.joined(p.name))
@@ -1076,12 +1087,15 @@ export class TurnixCallElement extends HTMLElement {
 
   // ---- invite --------------------------------------------------------------------
 
-  get #inviteAvailable() { return !this.#hidden('invite') && !!(this.#inviteSource || this.getAttribute('invite-url')) }
+  get #inviteAvailable() {
+    return !this.#hidden('invite') && !!(this.#inviteSource || this.getAttribute('invite-url') || this.#call?.options.publicKey)
+  }
 
   async #loadInvite() {
-    if (this.#invite || this.#inviteState === 'loading' || !this.#inviteAvailable) return
+    if (this.#invite || this.#inviteState !== 'idle' || !this.#inviteAvailable) return // after an error: only with "Try again"
     const attr = this.getAttribute('invite-url')
-    const source = this.#inviteSource ?? attr
+    const call = this.#call
+    const source = this.#inviteSource ?? attr ?? (call?.options.publicKey ? () => call.createInviteLink() : undefined)
     if (typeof source === 'string') {
       this.#invite = { url: source }
       return
@@ -1091,9 +1105,12 @@ export class TurnixCallElement extends HTMLElement {
     this.#rerenderInvite()
     try {
       const res = await source()
+      if (this.#call !== call) return // left meanwhile
       this.#invite = typeof res === 'string' ? { url: res } : { url: res.url, expiresAt: res.expiresAt ?? (res as { expires_at?: string }).expires_at ?? null }
       this.#inviteState = 'idle'
-    } catch {
+    } catch (err) {
+      if (this.#call !== call) return
+      console.warn('[turnix] could not create the invite link:', err)
       this.#inviteState = 'error'
     }
     this.#rerenderInvite()
@@ -1133,7 +1150,7 @@ export class TurnixCallElement extends HTMLElement {
     return h('div', { class: 'invite' },
       h('div', { class: 'linkrow' }, linkText),
       h('div', { class: 'actions' }, copy, share),
-      h('div', { class: 'note', text: t.anyoneCanJoin(expires && !Number.isNaN(expires.getTime()) ? expires.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null) }))
+      h('div', { class: 'note', text: t.anyoneCanJoin(expires && !Number.isNaN(expires.getTime()) ? timeText(expires) : null) }))
   }
 
   #renderAlone() {

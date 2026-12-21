@@ -4,6 +4,7 @@ export {
   TurnixCallError,
   type CallState,
   type CallToken,
+  type InviteLink,
   type JoinOptions,
   type JoinResult,
   type LocalParticipant,

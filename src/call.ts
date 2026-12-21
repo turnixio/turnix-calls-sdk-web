@@ -60,6 +60,13 @@ export interface CallToken {
   signaling_url?: string
 }
 
+/** Link people can use to join, e.g. from `TurnixCall.createInviteLink()`. */
+export interface InviteLink {
+  url: string
+  /** ISO time; the call window shows it as "valid until". */
+  expiresAt?: string | null
+}
+
 export interface TurnixCallOptions {
   /**
    * Gets a fresh join token from your backend. Called for every automatic rejoin (join
@@ -330,6 +337,21 @@ export class TurnixCall extends Emitter<TurnixCallEvents> {
       this.emit('error', new TurnixCallError('peer_error', `Could not switch ${kind} for ${r.participant.name}`, { cause: err }))
     })))
     this.#announceMedia()
+  }
+
+  /**
+   * Client-only mode (`publicKey`): a link to the room you are in. It opens on Turnix's join
+   * page in the browser, no account needed. Everybody in the room gets the same link; a new
+   * one works for 24 hours. With join tokens, let your backend create the link instead
+   * (`POST /api/v1/callsdk/rooms` with `link: true`).
+   */
+  async createInviteLink(): Promise<InviteLink> {
+    const { publicKey, apiUrl } = this.options
+    if (!publicKey) throw new TurnixCallError('invalid_state', 'Invite links need `publicKey`; with join tokens, create them in your backend')
+    if (!this.#stay) throw new TurnixCallError('invalid_state', 'Join a room before creating an invite link')
+    const body = await postPublic(apiUrl ?? DEFAULT_API_URL, 'invite', { key: publicKey, room: this.#stay.room })
+    if (typeof body.url !== 'string') throw new TurnixCallError('connection_failed', 'Turnix sent no invite link')
+    return { url: body.url, expiresAt: typeof body.expires_at === 'string' ? body.expires_at : null }
   }
 
   /**
@@ -822,25 +844,32 @@ function randomSecret(): string {
 
 /** Client-only mode: join token for `room` from the Turnix API, by public key. */
 async function requestPublicJoin(apiUrl: string, publicKey: string, room: string, name: string | undefined): Promise<{ token: string, signalingUrl: string }> {
+  const body = await postPublic(apiUrl, 'join', { key: publicKey, room, name: name?.trim() || 'Guest' })
+  if (typeof body.token !== 'string' || typeof body.signaling_url !== 'string') {
+    throw new TurnixCallError('connection_failed', 'Turnix sent no join token')
+  }
+  return { token: body.token, signalingUrl: body.signaling_url }
+}
+
+/** `POST /callsdk/public/<action>`: the part of the Turnix API that works with the public key. */
+async function postPublic(apiUrl: string, action: 'join' | 'invite', data: Record<string, string>): Promise<Record<string, unknown>> {
   let res: Response
   try {
-    res = await fetch(`${apiUrl.replace(/\/+$/, '')}/callsdk/public/join`, {
+    res = await fetch(`${apiUrl.replace(/\/+$/, '')}/callsdk/public/${action}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ key: publicKey, room, name: name?.trim() || 'Guest' })
+      body: JSON.stringify(data)
     })
   } catch (err) {
     throw new TurnixCallError('connection_failed', 'Could not reach Turnix', { cause: err })
   }
-  const body = await res.json().catch(() => ({})) as { token?: unknown, signaling_url?: unknown, error?: unknown, message?: unknown }
-  if (!res.ok || typeof body.token !== 'string' || typeof body.signaling_url !== 'string') {
-    const text = typeof body.error === 'string' ? body.error : typeof body.message === 'string' ? body.message : `Turnix refused the join (HTTP ${res.status})`
-    const code: TurnixCallErrorCode = res.status === 401 || res.status === 403 ? 'unauthorized'
-      : res.status === 422 ? 'invalid_room'
-        : res.status === 429 ? 'rate_limited' : 'connection_failed'
-    throw new TurnixCallError(code, text)
-  }
-  return { token: body.token, signalingUrl: body.signaling_url }
+  const body = (await res.json().catch(() => null) ?? {}) as Record<string, unknown>
+  if (res.ok) return body
+  const text = typeof body.error === 'string' ? body.error : typeof body.message === 'string' ? body.message : `Turnix refused the ${action} (HTTP ${res.status})`
+  const code: TurnixCallErrorCode = res.status === 401 || res.status === 403 ? 'unauthorized'
+    : res.status === 422 ? 'invalid_room'
+      : res.status === 429 ? 'rate_limited' : 'connection_failed'
+  throw new TurnixCallError(code, text)
 }
 
 function toReportData(report: ConnectionReport): ConnectionReportData {

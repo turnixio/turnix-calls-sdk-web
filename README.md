@@ -1,24 +1,72 @@
 # turnix-calls-sdk
 
-Headless WebRTC calls SDK for Turnix. Join a room, get the other
-participants' audio/video, done. No UI included (UI components come later as a
-separate package); render the streams however you like.
+Video and audio calls for websites and web apps, with [Turnix](https://turnix.io): hosted
+signaling, automatic TURN fallback and a finished call window. The SDK and signaling are free;
+only TURN relay traffic counts towards your plan.
 
-> Status: **MVP**: works with `turnix-signaling-server` and Turnix join tokens.
-> Peer-to-peer mesh for small-group calls.
+- **`<turnix-call>`**: a complete call window as one HTML element: lobby, grid and speaker view,
+  screen sharing, invite link, device settings, background blur.
+- **`TurnixCall`**: the headless SDK for your own call screen: rooms, participants, media, app
+  messages.
+- **`LocalMedia`**: camera, microphone, device switching and screen sharing.
+
+Calls are peer-to-peer (mesh), made for one-to-one and small groups. Your Turnix plan sets how
+many people fit in a call and how many calls run at the same time (Free: 3 people, 2 calls;
+Basic: 10 and 20; no limit from Startup).
+No dependencies, TypeScript types included. For Flutter apps there is
+[`turnix_calls`](https://pub.dev/packages/turnix_calls).
+
+## Install
+
+```bash
+npm install turnix-calls-sdk
+```
+
+You need a Turnix project with Calls turned on (dashboard: **Calls → Calls setup**).
+
+## Quick start
+
+The call window, without a backend. For development and testing only: anyone on your website
+who knows the room name can join.
+
+```ts
+import 'turnix-calls-sdk/ui'   // registers <turnix-call>
+```
+
+```html
+<turnix-call public-key="tpk_…" room="my-first-room" style="height: 600px"></turnix-call>
+```
+
+For production your backend issues a join token per user, and nobody else gets in: see
+[Usage](#usage) for the SDK and [The call window](#the-call-window-turnix-call-turnix-calls-sdkui)
+for the element.
+
+Guides and the API reference: <https://turnix.io/docs/calls>. For coding agents (Claude Code,
+Cursor, …): <https://turnix.io/agents.md>.
 
 ## Usage
 
 ```ts
 import { TurnixCall } from 'turnix-calls-sdk'
 
+// Your backend gets a join token from Turnix (never put your API token in the browser):
+//   POST https://turnix.io/api/v1/callsdk/tokens  (Authorization: Bearer <project API token>)
+//   { "room": "daily-standup", "user_id": "u_42", "name": "Alice" }  ->  { "token", "signaling_url", … }
+// When Turnix refuses, log its status, `error` and `code` there: they name the setup problem.
+async function getCallToken() {
+  const response = await fetch('/my-backend/call-token?room=daily-standup')
+  if (!response.ok) throw new Error('Could not start the call') // neutral for users; the cause is in your server log
+  return response.json() as Promise<{ token: string, signaling_url: string }>
+}
+
 const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true })
+const { token, signaling_url } = await getCallToken()
 
 const call = new TurnixCall({
-  signalingUrl: 'ws://localhost:8787/v1',
-  // TURN: leave iceServers unset with Turnix signaling. Every participant gets
-  // its own Turnix TURN credentials on join (nearest region). Set it only to
-  // use your own STUN/TURN servers.
+  signalingUrl: signaling_url,
+  tokenProvider: getCallToken, // asked again for every automatic reconnect
+  // TURN: leave iceServers unset. Every participant gets its own Turnix TURN
+  // credentials on join (nearest region). Set it only to use your own STUN/TURN servers.
   // iceServers: [{ urls: 'turn:turn.example.com:3478', username: '…', credential: '…' }]
 })
 
@@ -32,14 +80,6 @@ call.on('participantUpdated', p => {
 call.on('participantLeft', p => removeVideo(p.id))
 call.on('error', err => console.warn(err.code, err.message))
 
-// Your backend gets a join token from Turnix (never put your API token in the browser):
-//   POST https://turnix.io/api/v1/callsdk/tokens  (Authorization: Bearer <project API token>)
-//   { "room": "daily-standup", "user_id": "u_42", "name": "Alice" }  ->  { "token": "…", … }
-// When Turnix refuses, log its status, `error` and `code` there: they name the setup problem.
-const response = await fetch('/my-backend/call-token?room=daily-standup')
-if (!response.ok) throw new Error('Could not start the call') // neutral for users; the cause is in your server log
-const { token } = await response.json()
-
 const { self, participants } = await call.join('daily-standup', { token, localStream })
 
 call.setMicrophoneEnabled(false) // mute; others get audioEnabled: false
@@ -51,11 +91,15 @@ call.leave()
 
 `new TurnixCall(options)`
 
-| Option               | Type                       | Default  |                                       |
-|----------------------|----------------------------|----------|---------------------------------------|
-| `signalingUrl`       | `string`                   | required | WebSocket URL of the signaling server |
-| `iceServers`         | `RTCIceServer[]`           | `[]`     | STUN/TURN servers                     |
-| `iceTransportPolicy` | `'all' \| 'relay'`         | `'all'`  | `'relay'` forces TURN                 |
+| Option               | Type                       | Default                    |                                                        |
+|----------------------|----------------------------|----------------------------|--------------------------------------------------------|
+| `signalingUrl`       | `string`                   |                            | `signaling_url` from the token response. Not needed with `publicKey` |
+| `tokenProvider`      | `() => Promise<CallToken>` |                            | Gets a fresh join token from your backend; called for every reconnect (see [Reconnecting](#reconnecting)) |
+| `publicKey`          | `string`                   |                            | No backend: the project's public key (see [Without a backend](#without-a-backend-client-only-mode)) |
+| `apiUrl`             | `string`                   | `https://turnix.io/api/v1` | Turnix API, used with `publicKey`                      |
+| `reconnectTimeoutMs` | `number`                   | 5 minutes                  | How long to try to get back into a call                |
+| `iceServers`         | `RTCIceServer[]`           | Turnix TURN                | Your own STUN/TURN servers                             |
+| `iceTransportPolicy` | `'all' \| 'relay'`         | `'all'`                    | `'relay'` forces TURN                                  |
 
 `call.join(room, { token?, name?, localStream? })` resolves with
 `{ self, participants, turnAvailable }` or rejects with a `TurnixCallError` (see [Errors](#errors)). Without `localStream` you join
@@ -131,9 +175,9 @@ try {
 | Code | When | What it means | What to tell the end user | Retry? |
 |---|---|---|---|---|
 | `unauthorized` | `join()`, reconnecting | Turnix refused: the token is missing, expired or for another room, or the website or app is not allowed for the project. Client-only mode: public key unknown or turned off. `message` says which | "You can't join this call right now." | No, except once with a **new token**. Everything else is a setup mistake: look in the dashboard (Calls setup) |
-| `room_full` | `join()`, reconnecting | The room has reached its number of participants | "This call is full." | Not automatically. Offer a button: somebody may leave |
+| `room_full` | `join()`, reconnecting | The room has reached its number of participants (your plan's limit, or a lower one set for the room) | "This call is full." | Not automatically. Offer a button: somebody may leave |
 | `invalid_room` | `join()` | The room name is not allowed (a-z, 0-9, `-`, `_`, max 64). Client-only mode: or another field was refused | "The call could not be started." | No: fix the room name |
-| `rate_limited` | `join()` (client-only mode) | Too many joins in a short time, or too many calls at once for the project | "Too many people are joining right now. Please try again in a minute." | Yes, after a minute |
+| `rate_limited` | `join()` | Your plan's limit of calls at the same time is reached. Client-only mode also: too many joins in a short time | "Too many people are joining right now. Please try again in a minute." | Yes, after a minute |
 | `rate_limited` | `error` event | Too many `sendMessage` (20 at once, then 10 per second); that message was not delivered | Nothing | Yes, send it again more slowly. The call goes on |
 | `connection_failed` | `join()` | Turnix or the signaling server cannot be reached or does not answer, or `tokenProvider` failed (see `cause`) | "Could not connect. Check your internet connection and try again." | Yes, after a few seconds |
 | `connection_lost` | `error` event | The call is over: the connection was lost and automatic reconnecting did not work. `cause` has the last error | `cause.code` `room_full` or `unauthorized`: as above. Otherwise "The connection was lost." and a button to join again | See `retryable`: yes, unless `cause` cannot recover. The SDK has already tried for 5 minutes |
@@ -228,7 +272,11 @@ joins as a guest. **For development and testing only**: anyone who knows a room 
 ```ts
 const call = new TurnixCall({ publicKey: 'tpk_…' })
 await call.join('my-first-room', { name: 'Alice', localMedia: media })
+const { url, expiresAt } = await call.createInviteLink()   // for others: opens the call on Turnix's join page
 ```
+
+Everybody in the room gets the same link, and a new one works for 24 hours. Whoever has it can
+join, also from outside the listed websites.
 
 Or without any code, as an HTML element with a finished call window:
 
@@ -273,7 +321,7 @@ el.addEventListener('turnix-left', () => router.push('/'))
 | `name`, `autojoin`, `audio-only` | Pre-filled name, join right away, no camera |
 | `viewer` | For people with the role `viewer`: don't ask for camera and microphone. `viewer="talk"`: only for the microphone |
 | `heading`, `description` | Lobby texts |
-| `invite-url` | Link for "Invite people" (or the `inviteLink` property) |
+| `invite-url` | Link for "Invite people" (or the `inviteLink` property). With `public-key` Turnix creates one by itself; `hide="invite"` leaves it out |
 | `relay-option`, `force-relay` | "Force TURN relay" switch in the lobby / always relay |
 | `no-preview` | Don't open the camera before the user clicks something |
 | `theme` | `dark` (default), `light` or `auto` (follows the system) |
@@ -357,6 +405,8 @@ connect, direct or TURN relay, candidate types, round-trip time; read from
 
 ## Development
 
+Node 22.18 or newer (the tests and scripts run TypeScript directly).
+
 ```bash
 npm install
 npm run build        # -> dist/
@@ -365,6 +415,9 @@ npm run test:e2e     # 3 real Chromium tabs, real WebRTC (needs Playwright Chrom
 npm run test:e2e:roles  # viewers, and a modified client that sends anyway
 npm run typecheck
 ```
+
+Publishing: `npm publish` runs the type check, the tests and a clean build first
+(`prepublishOnly`). Bump the version in `package.json` and `src/version.ts` together.
 
 The tests import the signaling server from the sibling folder
 `../turnix-signaling-server` (run `npm install` there too).
@@ -382,7 +435,7 @@ Two terminals:
 
 ```bash
 cd ../turnix-signaling-server && npm start     # ws://localhost:8787/v1
-cd turnix-calls-sdk && npm run example           # http://localhost:8788/
+cd turnix-call-sdk-web && npm run example        # http://localhost:8788/
 ```
 
 Open <http://localhost:8788/> in two or three tabs, same room, **Join**. The
